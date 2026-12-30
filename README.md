@@ -30,7 +30,9 @@ Getting the prototype all the way to a live site was still worth it. It killed t
 
 ---
 
-Right-click a shopping product page, choose **Add2SideBuySide**, and the extension extracts product metadata into a card. 
+<p align="center">
+  <img src="docs/add2sidebuyside-flow.svg" width="800" alt="Animated walkthrough: right-click a product page, choose Add2SideBuySide from the menu, and the side panel opens with the product's name, price, store and rating as a shelf card.">
+</p>
 
 ## Elevator Pitch
 
