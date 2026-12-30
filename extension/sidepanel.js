@@ -27,7 +27,7 @@ const checkoutHubButton = document.getElementById('checkoutHubButton');
 const personaBar = document.getElementById('personaBar');
 const chatPersonaTitle = document.getElementById('chatPersonaTitle');
 
-const DEFAULT_API_URL = 'https://sidebuyside-373566060526.us-east1.run.app';
+const DEFAULT_API_URL = 'https://sidebuyside.cloud.run';
 const PERSONA_LABELS = {
   default: 'SideKick',
   expert: 'SideKick · Expert',

@@ -5,7 +5,7 @@ const tokenInput = document.getElementById('apiToken');
 const memory = document.getElementById('memory');
 const forgetButton = document.getElementById('forgetButton');
 
-const DEFAULT_API_URL = 'https://sidebuyside-373566060526.us-east1.run.app';
+const DEFAULT_API_URL = 'https://sidebuyside.cloud.run';
 
 async function config() {
   const { apiBaseUrl = DEFAULT_API_URL, apiToken = '' } = await chrome.storage.sync.get(['apiBaseUrl', 'apiToken']);
