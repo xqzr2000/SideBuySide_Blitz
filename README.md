@@ -6,20 +6,27 @@ SideBuySide started as a Chrome Manifest V3 extension and companion web app desi
 
 ## Reflection (December 2026)
 
-When we brainstormed SideBuySide in September 2026, the vision was genuinely exciting: breaking product recommendations out of the walled gardens of individual e-commerce sites and putting shoppers back in control.
+When we brainstormed SideBuySide in September 2026, the idea felt exciting: pull product recommendations out of each store's walled garden and put the shopper back in control, with one shelf across every retailer.
 
-Once we built the full prototype and deployed it live, however, it failed to deliver that excitement. In practice, the experience felt like a list of bookmarked shopping links, and prompted shopping personas ("Expert", "Bestie", "Mom", "Financial Advisor") felt flat compared to the rapid leap in general personal agents (Muse, Dots, Duets, Gemini agents, and ChatGPT).
+Once we built the whole thing and put it live, it didn't deliver that feeling. In use it was a list of bookmarked shopping links, and the prompted personas ("Expert", "Bestie", "Mom", "Financial Advisor") felt flat next to how fast general personal agents (Muse, Dots, Duets, Gemini agents, ChatGPT) were improving.
 
-In less than **three months**, the ground shifted completely:
-- **Browser extensions became unnecessary friction.** Back in September, ChatGPT didn't even have a Chrome extension; now general agents don't even need one — autonomous browsing lets them navigate across the entire web directly.
-- **Agents outgrew static comparison UIs.** Modern personal agents can browse across platforms, sign up on secondhand marketplaces to compare options, and even call sellers to negotiate prices on a user's behalf.
-- **Wrapper-level features were commoditized overnight.** Manual product clipping, static comparison tables, and prompted chat personas no longer hold standalone product value.
+### We are no longer living in the 2015 web
 
-### What Still Holds Value Going Forward
-Getting the prototype all the way to a live site was still worth it — it killed the illusion fast and clarified what *isn't* solved yet in an agent-first world:
-1. **A private, portable preference & memory layer** — Who owns a shopper's cross-retailer history (sizing, returns, taste, warranties, household constraints) so *any* personal agent can query it cleanly without locking the user inside one vendor's walled garden.
-2. **Real human social trust** — Agents can scrape and haggle, but they can't replace knowing what friends, roommates, or trusted peers actually bought and kept.
-3. **Agent-native rails over human UI** — Building tools, structured data, or private vaults that personal agents call, rather than another manual bookmarking shelf for humans.
+SideBuySide was designed for the 2015 web: open product pages that any extension, scraper, or search engine could read, so whoever aggregated them could build on top. In less than three months, general agents broke that assumption from the other side:
+
+- **General agents already break down the walls.** Back in September, ChatGPT didn't even have a Chrome extension. Now general agents don't need one: they browse any site directly, compare stores, sign up on second-hand marketplaces, and can even message or call a seller to negotiate. A browser extension that clips product pages is just friction in front of that.
+- **Wrapper features stopped being products.** Product clipping, comparison tables, and prompted chat personas are now things any general agent does in passing.
+- **I think the web will answer by closing up.** When an agent can read and act on every open page, the places that hold real value (listings, prices, reviews, people) have every reason to wall themselves off. I expect the web to move toward isolated islands like Xiaohongshu or Facebook Marketplace, where open access may only be available through a gated app, behind a login, on that platform's terms.
+
+So the open, crawlable shopping web SideBuySide was built to aggregate is the part that is disappearing.
+
+### What still holds value
+
+Getting the prototype all the way to a live site was still worth it. It killed the illusion fast and showed what an agent-first, island-shaped web still hasn't solved:
+
+1. **A private, portable preference and memory layer.** The shopper should own their cross-retailer history (sizes, returns, taste, warranties, household constraints) so any agent can query it, instead of each island or agent vendor keeping its own copy.
+2. **Real human trust.** Agents can browse and haggle, but they can't replace knowing what friends, roommates, or trusted peers actually bought and kept.
+3. **Agent-native rails over human UI.** The useful thing to build is tools, structured data, and private vaults that agents call, rather than another bookmarking shelf for humans.
 
 ---
 
@@ -98,9 +105,13 @@ Removing a card takes it off the shelf but keeps it in memory — that is what m
 
 ```bash
 cp backend/.env.example backend/.env   # add your GEMINI_API_KEY (or OPENAI_API_KEY)
+cp .env.example .env                   # Firebase web config for the React site (VITE_FIREBASE_*)
+npm install && npm run build           # build the web app into web/dist
 npm start                              # web app + API on http://localhost:8080
 npm test                               # backend test suite
 ```
+
+Keys live only in `.env` files, which git and `gcloud` ignore. For a Cloud Run deploy, set the backend keys as Cloud Run environment variables (or Secret Manager secrets) and pass the `VITE_FIREBASE_*` values as build-time environment variables, since Vite bakes them into the built site.
 
 Then load `extension/` as an unpacked extension (`chrome://extensions` → Developer mode → Load unpacked) and point **Settings** at your backend URL.
 
