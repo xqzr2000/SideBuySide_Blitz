@@ -5,7 +5,8 @@ const tokenInput = document.getElementById('apiToken');
 const memory = document.getElementById('memory');
 const forgetButton = document.getElementById('forgetButton');
 
-const DEFAULT_API_URL = 'https://sidebuyside.cloud.run';
+// The Cloud Run deployment was taken down, so default to a local backend.
+const DEFAULT_API_URL = 'http://localhost:8080';
 
 async function config() {
   const { apiBaseUrl = DEFAULT_API_URL, apiToken = '' } = await chrome.storage.sync.get(['apiBaseUrl', 'apiToken']);

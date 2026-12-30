@@ -27,7 +27,8 @@ const checkoutHubButton = document.getElementById('checkoutHubButton');
 const personaBar = document.getElementById('personaBar');
 const chatPersonaTitle = document.getElementById('chatPersonaTitle');
 
-const DEFAULT_API_URL = 'https://sidebuyside.cloud.run';
+// The Cloud Run deployment was taken down, so default to a local backend.
+const DEFAULT_API_URL = 'http://localhost:8080';
 const PERSONA_LABELS = {
   default: 'SideKick',
   expert: 'SideKick · Expert',
