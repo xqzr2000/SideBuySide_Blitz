@@ -1,6 +1,27 @@
 # SideBuySide
 
-SideBuySide is a Chrome Manifest V3 extension that turns Chrome's side panel into a unified shopping shelf. 
+SideBuySide started as a Chrome Manifest V3 extension and companion web app designed to turn shopping into a unified, cross-retailer shelf powered by an AI agent (**SideKick**).
+
+> **Status: Archived / Rethinking (December 2026)** — Deployed live on Google Cloud to validate the concept, then taken down to rethink the product from first principles.
+
+## Reflection (December 2026)
+
+When we brainstormed SideBuySide in September 2026, the vision was genuinely exciting: breaking product recommendations out of the walled gardens of individual e-commerce sites and putting shoppers back in control.
+
+Once we built the full prototype and deployed it live, however, it failed to deliver that excitement. In practice, the experience felt like a list of bookmarked shopping links, and prompted shopping personas ("Expert", "Bestie", "Mom", "Financial Advisor") felt flat compared to the rapid leap in general personal agents (Muse, Dots, Duets, Gemini agents, and ChatGPT).
+
+In less than **three months**, the ground shifted completely:
+- **Browser extensions became unnecessary friction.** Back in September, ChatGPT didn't even have a Chrome extension; now general agents don't even need one — autonomous browsing lets them navigate across the entire web directly.
+- **Agents outgrew static comparison UIs.** Modern personal agents can browse across platforms, sign up on secondhand marketplaces to compare options, and even call sellers to negotiate prices on a user's behalf.
+- **Wrapper-level features were commoditized overnight.** Manual product clipping, static comparison tables, and prompted chat personas no longer hold standalone product value.
+
+### What Still Holds Value Going Forward
+Getting the prototype all the way to a live site was still worth it — it killed the illusion fast and clarified what *isn't* solved yet in an agent-first world:
+1. **A private, portable preference & memory layer** — Who owns a shopper's cross-retailer history (sizing, returns, taste, warranties, household constraints) so *any* personal agent can query it cleanly without locking the user inside one vendor's walled garden.
+2. **Real human social trust** — Agents can scrape and haggle, but they can't replace knowing what friends, roommates, or trusted peers actually bought and kept.
+3. **Agent-native rails over human UI** — Building tools, structured data, or private vaults that personal agents call, rather than another manual bookmarking shelf for humans.
+
+---
 
 Right-click a shopping product page, choose **Add2SideBuySide**, and the extension extracts product metadata into a card. 
 
