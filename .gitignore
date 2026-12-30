@@ -5,3 +5,9 @@ backend/data/
 web/dist/
 .DS_Store
 *.log
+!.env.example
+!backend/.env.example
+firebase-applet-config.json
+*.pem
+*.key
+service-account*.json
