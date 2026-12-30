@@ -32,7 +32,7 @@ Getting the prototype all the way to a live site was still worth it. It killed t
 2. **Real human trust.** Agents can browse and haggle, but they can't replace knowing what friends, roommates, or trusted peers actually bought and kept.
 3. **Agent-native rails over human UI.** The useful thing to build is tools, structured data, and private vaults that agents call, rather than another bookmarking shelf for humans.
 
-########################################################################################
+#############################
 
 > Back to September 2026, when we were so excited for this idea.
 
