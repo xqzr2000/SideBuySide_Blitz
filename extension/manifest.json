@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SideBuySide",
-  "version": "0.1.0",
-  "description": "Save products side by side and compare them with SideKick.",
+  "version": "1.0.0",
+  "description": "Save products side by side, consult SideKick personas, share shelves, and check out across stores.",
   "minimum_chrome_version": "116",
   "permissions": [
     "activeTab",
@@ -13,8 +13,12 @@
     "tabs"
   ],
   "host_permissions": [
+    "http://localhost:8080/*",
+    "http://127.0.0.1:8080/*",
     "http://localhost:8787/*",
     "http://127.0.0.1:8787/*",
+    "https://*.run.app/*",
+    "https://*.cloud.run/*",
     "https://*.app.github.dev/*"
   ],
   "background": {

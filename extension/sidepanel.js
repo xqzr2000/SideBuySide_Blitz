@@ -22,11 +22,25 @@ const tokenMeter = document.getElementById('tokenMeter');
 const tokenNext = document.getElementById('tokenNext');
 const tokenDialogue = document.getElementById('tokenDialogue');
 const tokenTotal = document.getElementById('tokenTotal');
+const shareShelfButton = document.getElementById('shareShelfButton');
+const checkoutHubButton = document.getElementById('checkoutHubButton');
+const personaBar = document.getElementById('personaBar');
+const chatPersonaTitle = document.getElementById('chatPersonaTitle');
+
+const DEFAULT_API_URL = 'https://sidebuyside-373566060526.us-east1.run.app';
+const PERSONA_LABELS = {
+  default: 'SideKick',
+  expert: 'SideKick · Expert',
+  bestie: 'SideKick · Bestie',
+  mom: 'SideKick · Mom',
+  financial_advisor: 'SideKick · Finance'
+};
 
 let currentItems = [];
 let history = [];
 let dealsByItem = {};
 let tokenUsage = emptyTokenUsage();
+let selectedPersona = 'default';
 // System prompt and tool definitions the backend adds to every request, from /health.
 let promptOverhead = null;
 let backendModel = '';
@@ -135,12 +149,24 @@ function showStatus(message, kind = '') {
   setTimeout(() => status.classList.add('hidden'), 3500);
 }
 
+function renderPersonaBar() {
+  if (!personaBar) return;
+  for (const button of personaBar.querySelectorAll('button[data-persona]')) {
+    button.classList.toggle('active', button.dataset.persona === selectedPersona);
+  }
+  if (chatPersonaTitle) {
+    chatPersonaTitle.textContent = PERSONA_LABELS[selectedPersona] || 'SideKick';
+  }
+}
+
 async function loadItems() {
-  const data = await chrome.storage.local.get(['items', 'chatHistory', 'deals', 'tokenUsage']);
+  const data = await chrome.storage.local.get(['items', 'chatHistory', 'deals', 'tokenUsage', 'selectedPersona']);
   currentItems = Array.isArray(data.items) ? data.items : [];
   history = Array.isArray(data.chatHistory) ? data.chatHistory : [];
   dealsByItem = data.deals && typeof data.deals === 'object' ? data.deals : {};
   tokenUsage = { ...emptyTokenUsage(), ...(data.tokenUsage || {}) };
+  selectedPersona = PERSONA_LABELS[data.selectedPersona] ? data.selectedPersona : 'default';
+  renderPersonaBar();
   renderTokenMeter();
   renderCards();
   renderChat();
@@ -495,9 +521,35 @@ function scheduleMemorySync() {
 }
 
 async function getBackendConfig() {
-  const { apiBaseUrl = 'http://127.0.0.1:8787', apiToken = '' } = await chrome.storage.sync.get(['apiBaseUrl', 'apiToken']);
+  const { apiBaseUrl = DEFAULT_API_URL, apiToken = '' } = await chrome.storage.sync.get(['apiBaseUrl', 'apiToken']);
   return { apiBaseUrl: apiBaseUrl.replace(/\/$/, ''), apiToken };
 }
+
+async function openWebHub(tab = 'shelf') {
+  const { apiBaseUrl } = await getBackendConfig();
+  let targetUrl = `${apiBaseUrl}/?tab=${encodeURIComponent(tab)}`;
+  if (currentItems.length) {
+    try {
+      const payload = JSON.stringify({ title: 'My SideBuySide Shelf', items: currentItems.slice(0, 30) });
+      const encoded = encodeURIComponent(btoa(unescape(encodeURIComponent(payload))));
+      targetUrl += `#import=${encoded}`;
+    } catch {
+      // Fall back to opening the web hub without inline import if payload is too large.
+    }
+  }
+  chrome.tabs.create({ url: targetUrl });
+}
+
+shareShelfButton?.addEventListener('click', () => openWebHub('shelf'));
+checkoutHubButton?.addEventListener('click', () => openWebHub('checkout'));
+
+personaBar?.addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-persona]');
+  if (!button) return;
+  selectedPersona = button.dataset.persona;
+  await chrome.storage.local.set({ selectedPersona });
+  renderPersonaBar();
+});
 
 let sending = false;
 
@@ -512,7 +564,7 @@ async function sendToSideKick(content) {
   chatInput.value = '';
   sendButton.disabled = true;
   chatInput.disabled = true;
-  const pending = addMessageElement('assistant', 'SideKick is checking your shelf…', true);
+  const pending = addMessageElement('assistant', `${PERSONA_LABELS[selectedPersona] || 'SideKick'} is checking your shelf…`, true);
 
   try {
     const { apiBaseUrl, apiToken } = await getBackendConfig();
@@ -522,7 +574,12 @@ async function sendToSideKick(content) {
         'Content-Type': 'application/json',
         ...(apiToken ? { Authorization: `Bearer ${apiToken}` } : {})
       },
-      body: JSON.stringify({ history, items: currentItems, shelfHistory: await readShelfHistory() })
+      body: JSON.stringify({
+        history,
+        items: currentItems,
+        persona: selectedPersona,
+        shelfHistory: await readShelfHistory()
+      })
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || `Server returned ${response.status}.`);
@@ -542,7 +599,7 @@ async function sendToSideKick(content) {
     await applyActions(data.actions || []);
   } catch (error) {
     pending.remove();
-    chatError.textContent = `${error.message} Check the backend URL in Settings and make sure the Node server is running.`;
+    chatError.textContent = `${error.message} Check the backend URL in Settings.`;
     chatError.classList.remove('hidden');
   } finally {
     sending = false;

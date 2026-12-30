@@ -23,12 +23,12 @@
 </head>
 <body>
   <h1>SideBuySide Settings</h1>
-  <p class="hint">The extension talks to your local Node backend. For local VS Code use <code>http://127.0.0.1:8787</code>. In GitHub Codespaces, paste the forwarded HTTPS port URL for port 8787.</p>
+  <p class="hint">Point the extension at your live SideBuySide URL (or <code>http://localhost:8080</code> when running locally).</p>
   <form id="form">
     <label for="apiBaseUrl">Backend URL</label>
-    <input id="apiBaseUrl" type="url" required placeholder="http://127.0.0.1:8787" />
+    <input id="apiBaseUrl" type="url" required placeholder="https://your-service.run.app" />
     <label for="apiToken" style="margin-top:16px">Backend token <span style="font-weight:400">(optional)</span></label>
-    <input id="apiToken" type="password" placeholder="Recommended for a public Codespaces port" />
+    <input id="apiToken" type="password" placeholder="Optional bearer token" />
     <button type="submit">Save & Test</button>
   </form>
   <div id="status"></div>

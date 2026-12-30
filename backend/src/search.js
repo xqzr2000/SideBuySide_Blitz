@@ -1,5 +1,6 @@
 import { parsePriceFromText } from './currency.js';
 import { normalizeModel, openAiBaseUrl, openAiErrorMessage, openAiHeaders } from './openai.js';
+import { geminiApiKey, geminiSearch } from './gemini.js';
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const cache = new Map();
@@ -8,6 +9,7 @@ export const PROVIDER_SETUP = {
   tavily: 'Set TAVILY_API_KEY (https://tavily.com).',
   brave: 'Set BRAVE_SEARCH_API_KEY (https://brave.com/search/api).',
   serpapi: 'Set SERPAPI_API_KEY (https://serpapi.com).',
+  gemini: 'Set GEMINI_API_KEY; SideKick then uses Gemini with Google Search grounding.',
   openai: 'Set OPENAI_API_KEY; SideKick then uses OpenAI\'s built-in web_search tool.'
 };
 
@@ -18,6 +20,7 @@ export function resolveProvider(env = process.env) {
   if (env.TAVILY_API_KEY) return 'tavily';
   if (env.BRAVE_SEARCH_API_KEY) return 'brave';
   if (env.SERPAPI_API_KEY) return 'serpapi';
+  if (geminiApiKey(env)) return 'gemini';
   if (env.OPENAI_API_KEY) return 'openai';
   return 'none';
 }
@@ -204,6 +207,7 @@ export async function searchWeb(options = {}, deps = {}) {
     if (provider === 'tavily') payload = { results: await tavilySearch(query, maxResults, env, fetchImpl) };
     else if (provider === 'brave') payload = { results: await braveSearch(query, maxResults, env, fetchImpl) };
     else if (provider === 'serpapi') payload = { results: await serpapiSearch(query, maxResults, env, fetchImpl) };
+    else if (provider === 'gemini') payload = await geminiSearch(query, maxResults, env, fetchImpl);
     else if (provider === 'openai') payload = await openAiSearch(query, maxResults, env, fetchImpl);
     else {
       return { provider, query, results: [], configured: false, error: `Unknown SEARCH_PROVIDER "${provider}".` };

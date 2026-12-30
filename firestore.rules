@@ -1,0 +1,235 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection shelves (ID: auto-generated) ->
+//   ownerId: string (required, immutable, 1..128),
+//   ownerName: string (required, immutable, 1..80),
+//   title: string (required, 1..100),
+//   description: string (required, 0..400),
+//   category: string (required, enum: dorm|tech|fashion|home|gifts|fitness|general),
+//   budget: number|null (required key, >= 0 and <= 10000000 when number),
+//   currency: string (required, 1..8),
+//   isShared: bool (required),
+//   shareCode: string (required, immutable, 4..32, ^[a-zA-Z0-9_-]+$),
+//   items: list (required, 0..50 product maps),
+//   createdAt: string (required, immutable, ISO-8601 UTC timestamp),
+//   updatedAt: string (required, ISO-8601 UTC timestamp)
+//
+// - Subcollection shelves/{shelfId}/comments/{commentId} ->
+//   shelfId: string (required, immutable, must equal parent shelfId),
+//   authorId: string (required, immutable, 1..128),
+//   authorName: string (required, immutable, 1..80),
+//   authorRole: string (required, immutable, enum: user|sidekick),
+//   persona: string (required, enum: default|expert|bestie|mom|financial_advisor),
+//   itemId: string (required key, 0..80),
+//   vote: string (required, enum: none|up|down|pick),
+//   text: string (required, 1..1500),
+//   createdAt: string (required, immutable, ISO-8601 UTC timestamp)
+//
+// - Collection checkoutBatches (ID: auto-generated) ->
+//   ownerId: string (required, immutable, 1..128),
+//   shelfId: string (required, immutable, 1..128, must reference existing accessible shelf),
+//   shelfTitle: string (required, 1..100),
+//   retailers: list (required, 0..25 retailer checkout group maps),
+//   totalEstimate: number (required, >= 0 and <= 10000000),
+//   currency: string (required, 1..8),
+//   status: string (required, enum: draft|in_progress|completed),
+//   createdAt: string (required, immutable, ISO-8601 UTC timestamp),
+//   updatedAt: string (required, ISO-8601 UTC timestamp)
+//
+// Access Matrix:
+// - shelves/{shelfId}:
+//   get/list: public if resource.data.isShared == true, or owner (ownerId == request.auth.uid)
+//   create: authenticated user (ownerId == request.auth.uid) + schema validation
+//   update: owner only (ownerId, ownerName, shareCode, createdAt immutable) + schema validation
+//   delete: owner only
+// - shelves/{shelfId}/comments/{commentId}:
+//   get/list: allowed when parent shelf exists and is shared or owned by caller (uses path wildcard shelfId)
+//   create: authenticated user (authorId == request.auth.uid, shelfId matches path) on existing accessible parent shelf + schema validation
+//   update: denied (comments are immutable once posted)
+//   delete: comment author (while parent shelf accessible) or parent shelf owner
+// - checkoutBatches/{batchId}:
+//   get/list/delete: owner only (ownerId == request.auth.uid)
+//   create: authenticated user (ownerId == request.auth.uid, verified accessible shelfId) + schema validation
+//   update: owner only (ownerId, shelfId, createdAt immutable) + schema validation
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isOptionalBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isIsoTimestamp(val) {
+      return val is string
+        && val.size() >= 20
+        && val.size() <= 40
+        && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,9})?Z$');
+    }
+
+    function parentShelfPath(shelfId) {
+      return /databases/$(database)/documents/shelves/$(shelfId);
+    }
+
+    function parentShelfExists(shelfId) {
+      return shelfId is string
+        && shelfId.size() > 0
+        && shelfId.size() <= 128
+        && exists(parentShelfPath(shelfId));
+    }
+
+    function shelfDataAccessible(data) {
+      return data.get('isShared', false) == true
+        || (isAuthenticated() && data.get('ownerId', '') == request.auth.uid);
+    }
+
+    function canAccessParentShelf(shelfId) {
+      return parentShelfExists(shelfId)
+        && shelfDataAccessible(get(parentShelfPath(shelfId)).data);
+    }
+
+    function isParentShelfOwner(shelfId) {
+      return isAuthenticated()
+        && parentShelfExists(shelfId)
+        && get(parentShelfPath(shelfId)).data.get('ownerId', '') == request.auth.uid;
+    }
+
+    function isValidShelf(data) {
+      return data.keys().hasAll([
+          'ownerId', 'ownerName', 'title', 'description', 'category',
+          'budget', 'currency', 'isShared', 'shareCode', 'items',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'ownerName', 'title', 'description', 'category',
+          'budget', 'currency', 'isShared', 'shareCode', 'items',
+          'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.ownerName, 80)
+        && isNonEmptyString(data.title, 100)
+        && isOptionalBoundedString(data.description, 400)
+        && data.category in ['dorm', 'tech', 'fashion', 'home', 'gifts', 'fitness', 'general']
+        && (data.budget == null || (data.budget is number && data.budget >= 0 && data.budget <= 10000000))
+        && isNonEmptyString(data.currency, 8)
+        && data.isShared is bool
+        && data.shareCode is string
+        && data.shareCode.size() >= 4
+        && data.shareCode.size() <= 32
+        && data.shareCode.matches('^[a-zA-Z0-9_-]+$')
+        && data.items is list
+        && data.items.size() <= 50
+        && isIsoTimestamp(data.createdAt)
+        && isIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidShelfComment(data, shelfId) {
+      return data.keys().hasAll([
+          'shelfId', 'authorId', 'authorName', 'authorRole',
+          'persona', 'itemId', 'vote', 'text', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'shelfId', 'authorId', 'authorName', 'authorRole',
+          'persona', 'itemId', 'vote', 'text', 'createdAt'
+        ])
+        && data.shelfId == shelfId
+        && isNonEmptyString(data.shelfId, 128)
+        && isNonEmptyString(data.authorId, 128)
+        && isNonEmptyString(data.authorName, 80)
+        && data.authorRole in ['user', 'sidekick']
+        && data.persona in ['default', 'expert', 'bestie', 'mom', 'financial_advisor']
+        && isOptionalBoundedString(data.itemId, 80)
+        && data.vote in ['none', 'up', 'down', 'pick']
+        && isNonEmptyString(data.text, 1500)
+        && isIsoTimestamp(data.createdAt);
+    }
+
+    function isValidCheckoutBatch(data) {
+      return data.keys().hasAll([
+          'ownerId', 'shelfId', 'shelfTitle', 'retailers',
+          'totalEstimate', 'currency', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'shelfId', 'shelfTitle', 'retailers',
+          'totalEstimate', 'currency', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.shelfId, 128)
+        && isNonEmptyString(data.shelfTitle, 100)
+        && data.retailers is list
+        && data.retailers.size() <= 25
+        && data.totalEstimate is number
+        && data.totalEstimate >= 0
+        && data.totalEstimate <= 10000000
+        && isNonEmptyString(data.currency, 8)
+        && data.status in ['draft', 'in_progress', 'completed']
+        && isIsoTimestamp(data.createdAt)
+        && isIsoTimestamp(data.updatedAt);
+    }
+
+    match /shelves/{shelfId} {
+      allow get, list: if resource.data.isShared == true
+        || (isAuthenticated() && resource.data.ownerId == request.auth.uid);
+
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidShelf(request.resource.data);
+
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'ownerName', 'shareCode', 'createdAt'])
+        && isValidShelf(request.resource.data);
+
+      allow delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+
+      match /comments/{commentId} {
+        allow get, list: if canAccessParentShelf(shelfId);
+
+        allow create: if isAuthenticated()
+          && request.resource.data.authorId == request.auth.uid
+          && canAccessParentShelf(shelfId)
+          && isValidShelfComment(request.resource.data, shelfId);
+
+        allow update: if false;
+
+        allow delete: if isAuthenticated()
+          && (isParentShelfOwner(shelfId)
+            || (resource.data.authorId == request.auth.uid && canAccessParentShelf(shelfId)));
+      }
+    }
+
+    match /checkoutBatches/{batchId} {
+      allow get, list: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && canAccessParentShelf(request.resource.data.shelfId)
+        && isValidCheckoutBatch(request.resource.data);
+
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'shelfId', 'createdAt'])
+        && isValidCheckoutBatch(request.resource.data);
+
+      allow delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

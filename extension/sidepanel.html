@@ -14,7 +14,11 @@
           <div class="eyebrow">SHOPPING SHELF</div>
           <h1>SideBuySide</h1>
         </div>
-        <button id="settingsButton" class="icon-button" title="Settings">⚙</button>
+        <div class="topbar-actions">
+          <button id="shareShelfButton" class="text-button" title="Open in web app to share with friends">Share</button>
+          <button id="checkoutHubButton" class="text-button" title="Consolidated multi-retailer checkout">Checkout</button>
+          <button id="settingsButton" class="icon-button" title="Settings">⚙</button>
+        </div>
       </header>
 
       <div id="status" class="status hidden"></div>
@@ -37,11 +41,19 @@
           <div class="assistant-dot"></div>
           <div>
             <div class="eyebrow">SHOPPING AGENT</div>
-            <h1>SideKick</h1>
+            <h1 id="chatPersonaTitle">SideKick</h1>
           </div>
         </div>
         <button id="clearChatButton" class="text-button">Clear</button>
       </header>
+
+      <div id="personaBar" class="persona-bar" role="tablist" aria-label="SideKick Personas">
+        <button type="button" class="persona-pill active" data-persona="default">SideKick</button>
+        <button type="button" class="persona-pill" data-persona="expert">Expert</button>
+        <button type="button" class="persona-pill" data-persona="bestie">Bestie</button>
+        <button type="button" class="persona-pill" data-persona="mom">Mom</button>
+        <button type="button" class="persona-pill" data-persona="financial_advisor">Finance</button>
+      </div>
 
       <div id="chatMessages" class="chat-messages"></div>
       <div id="chatError" class="status error hidden"></div>

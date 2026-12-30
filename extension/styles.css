@@ -128,3 +128,10 @@ textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent
 .token-stat { white-space: nowrap; }
 .token-label { font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-size: 9px; }
 .token-stat strong { color: var(--text); font-variant-numeric: tabular-nums; }
+
+.topbar-actions { display: flex; align-items: center; gap: 2px; }
+.persona-bar { display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--card); scrollbar-width: none; }
+.persona-bar::-webkit-scrollbar { display: none; }
+.persona-pill { flex: 0 0 auto; border: 1px solid var(--border); background: var(--bg); color: var(--muted); border-radius: 999px; padding: 5px 10px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.persona-pill:hover { border-color: var(--accent); color: var(--accent-ink); }
+.persona-pill.active { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }

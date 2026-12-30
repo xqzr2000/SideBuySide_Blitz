@@ -1,14 +1,24 @@
 {
   "name": "sidebuyside",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "A Chrome side-panel shopping comparison assistant powered by the OpenAI API.",
+  "description": "SideBuySide: Unified multi-retailer SideShelf, SideKick AI personas, collaborative shared shelves, and consolidated checkout hub.",
   "scripts": {
     "dev": "npm --prefix backend run dev",
-    "start": "npm --prefix backend start",
+    "dev:web": "vite",
+    "build": "vite build",
+    "start": "node backend/src/server.js",
     "test": "npm --prefix backend test"
   },
   "engines": {
     "node": ">=20.12"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.4.1",
+    "firebase": "^11.6.1",
+    "lucide-react": "^0.487.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "vite": "^6.3.5"
   }
 }

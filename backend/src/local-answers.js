@@ -1,4 +1,5 @@
-import { openAiModel } from './openai.js';
+import { activeModel, resolveLlmProvider } from './gemini.js';
+import { resolvePersona } from './personas.js';
 
 /**
  * Canned replies for small talk that never needs the model. A message only matches
@@ -15,6 +16,7 @@ function normalize(text) {
 
 const CAPABILITIES = [
   'compare what is on your shelf and pick the best buy',
+  'switch between Expert, Bestie, Mom, and Financial Advisor personas',
   'search the web for a cheaper listing and check its live price',
   'organize, tag, and rank your saved items',
   'spot the same product saved from two stores',
@@ -25,7 +27,9 @@ const RULES = [
   {
     id: 'identity',
     pattern: /^(who|what) (are|r) (you|u)( exactly)?$|^whats? your name$|^what is your name$|^are you (a )?(bot|robot|ai|human|real|person|chatgpt)$|^introduce yourself$/,
-    reply: () => 'I am SideKick, the shopping agent inside the SideBuySide side panel. I work with the products you save to your shelf: comparing them, organizing them, and hunting for better deals.'
+    reply: ({ persona }) => (persona && persona.id !== 'default'
+      ? `I am SideKick in ${persona.name} mode (${persona.badge}). ${persona.tagline}`
+      : 'I am SideKick, the shopping agent inside SideBuySide. I work with the products you save to your shelf: comparing them, organizing them, and hunting for better deals.')
   },
   {
     id: 'capabilities',
@@ -35,14 +39,25 @@ const RULES = [
   {
     id: 'model',
     pattern: /^(what|which) (model|llm|ai model|language model)( are you| do you use| is this| powers you| are you using| is running)?$/,
-    reply: ({ env }) => `This backend is configured to answer with ${openAiModel(env)}. Change OPENAI_MODEL in backend/.env to use a different model.`
+    reply: ({ env }) => {
+      const provider = resolveLlmProvider(env);
+      const envVar = provider === 'gemini' ? 'GEMINI_MODEL' : 'OPENAI_MODEL';
+      return `This backend is configured to answer with ${activeModel(env)} (${provider}). Change ${envVar} in backend/.env to use a different model.`;
+    }
   },
   {
     id: 'greeting',
     pattern: /^(hi|hello|hey|hiya|yo|howdy|greetings|good (morning|afternoon|evening))( there)?( sidekick)?$/,
-    reply: ({ items }) => (items.length
-      ? `Hi! You have ${items.length} item${items.length === 1 ? '' : 's'} on your shelf. Want me to compare them or look for a better deal?`
-      : 'Hi! Save a few products with Add2SideBuySide and I can compare them and hunt for better deals.')
+    reply: ({ items, persona }) => {
+      if (persona && persona.id !== 'default') {
+        return items.length
+          ? `${persona.greeting} You have ${items.length} item${items.length === 1 ? '' : 's'} on your shelf.`
+          : persona.greeting;
+      }
+      return items.length
+        ? `Hi! You have ${items.length} item${items.length === 1 ? '' : 's'} on your shelf. Want me to compare them or look for a better deal?`
+        : 'Hi! Save a few products with Add2SideBuySide and I can compare them and hunt for better deals.';
+    }
   },
   {
     id: 'how-are-you',
@@ -61,9 +76,10 @@ const RULES = [
   }
 ];
 
-export function localAnswer(text, { items = [], env = process.env } = {}) {
+export function localAnswer(text, { items = [], env = process.env, persona = null } = {}) {
   const normalized = normalize(text);
   if (!normalized || normalized.length > 60) return null;
+  const resolvedPersona = persona ? resolvePersona(typeof persona === 'string' ? persona : persona.id) : null;
   const rule = RULES.find((entry) => entry.pattern.test(normalized));
-  return rule ? { id: rule.id, message: rule.reply({ items, env }) } : null;
+  return rule ? { id: rule.id, message: rule.reply({ items, env, persona: resolvedPersona }) } : null;
 }

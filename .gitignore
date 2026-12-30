@@ -1,5 +1,7 @@
 node_modules/
-.env
+.env*
+backend/.env*
+backend/data/
+web/dist/
 .DS_Store
 *.log
-backend/data/

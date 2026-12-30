@@ -1,0 +1,14 @@
+.git/
+.gitignore
+.env*
+backend/.env*
+backend/data/
+.next/cache/
+node_modules/.cache/
+.cache/
+.turbo/
+coverage/
+*.map
+*.d.ts
+*.tsbuildinfo
+.devcontainer/

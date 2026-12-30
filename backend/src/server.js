@@ -1,31 +1,37 @@
 import http from 'node:http';
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { promptOverhead, runSideKick } from './agent.js';
-import { toolDefinitions } from './tools.js';
+import { executeTool, toolDefinitions } from './tools.js';
 import { searchStatus } from './search.js';
 import { embeddingStatus } from './embeddings.js';
 import { getDefaultStore } from './vectorstore.js';
 import { buildTasteProfile, syncShelfHistory } from './history.js';
-import { openAiModel } from './openai.js';
+import { activeModel, geminiApiKey, resolveLlmProvider } from './gemini.js';
+import { listPersonas } from './personas.js';
+import { fetchOffer } from './offers.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const WEB_DIST_DIR = path.resolve(__dirname, '../../web/dist');
 
 const envFile = new URL('../.env', import.meta.url);
-// Variables the shell or Codespaces injected always win over .env.
+// Variables the shell, Cloud Run, or Codespaces injected always win over .env.
 const shellKeys = new Set(Object.keys(process.env));
 const fileKeys = new Set();
 let envFileStamp = null;
 
 /**
  * Load backend/.env, and load it again whenever it changes, so switching
- * OPENAI_MODEL (or any other setting) takes effect on the next request without
- * restarting the server.
+ * GEMINI_MODEL / OPENAI_MODEL takes effect on the next request without restarting.
  */
 function refreshEnv() {
   let stamp;
   try {
     stamp = statSync(envFile).mtimeMs;
   } catch {
-    stamp = null; // .env is optional; environment variables can also come from the shell.
+    stamp = null;
   }
   if (stamp === envFileStamp) return;
   envFileStamp = stamp;
@@ -52,7 +58,23 @@ function refreshEnv() {
 
 refreshEnv();
 
-const port = Number(process.env.PORT || 8787);
+const port = Number(process.env.PORT || 8080);
+const host = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2'
+};
 
 function sendJson(res, status, body) {
   const payload = JSON.stringify(body);
@@ -66,6 +88,36 @@ function sendJson(res, status, body) {
   res.end(payload);
 }
 
+function serveStatic(res, pathname) {
+  if (!existsSync(WEB_DIST_DIR)) return false;
+
+  const decoded = decodeURIComponent(pathname.split('?')[0]);
+  const relative = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
+  let candidate = path.resolve(WEB_DIST_DIR, relative);
+
+  // Prevent path traversal outside web/dist.
+  if (!candidate.startsWith(WEB_DIST_DIR)) return false;
+
+  const isFile = existsSync(candidate) && statSync(candidate).isFile();
+  if (!isFile) {
+    // SPA fallback for client routes such as /shelf/:id (skip paths with extensions).
+    if (path.extname(relative)) return false;
+    candidate = path.join(WEB_DIST_DIR, 'index.html');
+    if (!existsSync(candidate)) return false;
+  }
+
+  const ext = path.extname(candidate).toLowerCase();
+  const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+  const data = readFileSync(candidate);
+  const cacheControl = ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable';
+  res.writeHead(200, {
+    'Content-Type': contentType,
+    'Content-Length': data.length,
+    'Cache-Control': cacheControl
+  });
+  res.end(data);
+  return true;
+}
 
 function isAuthorized(req) {
   const expected = process.env.SIDEBUYSIDE_TOKEN;
@@ -95,6 +147,14 @@ async function readJson(req) {
   }
 }
 
+const SAFE_QUICK_TOOLS = new Set([
+  'compare_items',
+  'rank_items',
+  'price_summary',
+  'find_duplicates',
+  'organize_items'
+]);
+
 const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
@@ -112,18 +172,76 @@ const server = http.createServer(async (req, res) => {
     if (!isAuthorized(req)) return sendJson(res, 401, { error: 'Unauthorized' });
     const search = searchStatus(process.env);
     const memory = (await getDefaultStore(process.env)).stats();
+    const provider = resolveLlmProvider(process.env);
+    const geminiConfigured = Boolean(geminiApiKey(process.env));
+    const openaiConfigured = Boolean(process.env.OPENAI_API_KEY);
     return sendJson(res, 200, {
       ok: true,
       service: 'SideBuySide',
-      provider: 'openai',
-      openaiConfigured: Boolean(process.env.OPENAI_API_KEY),
-      model: openAiModel(process.env),
+      provider,
+      aiConfigured: geminiConfigured || openaiConfigured,
+      geminiConfigured,
+      openaiConfigured,
+      model: activeModel(process.env),
+      personas: listPersonas(),
       search,
       embeddings: embeddingStatus(process.env),
       memory,
       promptOverhead: promptOverhead({ env: process.env, memory }),
       tools: toolDefinitions.map((tool) => tool.function.name)
     });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/personas') {
+    return sendJson(res, 200, { ok: true, personas: listPersonas() });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/extract') {
+    if (!isAuthorized(req)) return sendJson(res, 401, { error: 'Unauthorized' });
+    try {
+      const body = await readJson(req);
+      const targetUrl = String(body?.url || '').trim();
+      if (!targetUrl) return sendJson(res, 400, { error: 'url is required' });
+      const offer = await fetchOffer(targetUrl);
+      if (!offer.ok) {
+        return sendJson(res, 422, { ok: false, error: offer.error || 'Could not inspect product URL.' });
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        item: {
+          name: offer.title || 'Saved Product',
+          price: offer.price,
+          currency: offer.currency || 'USD',
+          url: offer.url || targetUrl,
+          image: offer.image || '',
+          brand: offer.brand || '',
+          seller: offer.seller || '',
+          availability: offer.availability || '',
+          rating: offer.rating ?? null,
+          ratingCount: offer.ratingCount ?? null,
+          site: offer.site || ''
+        }
+      });
+    } catch (error) {
+      return sendJson(res, error.statusCode || 500, { error: error.message || 'Could not extract product.' });
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/tools/quick') {
+    if (!isAuthorized(req)) return sendJson(res, 401, { error: 'Unauthorized' });
+    try {
+      const body = await readJson(req);
+      const tool = String(body?.tool || '');
+      if (!SAFE_QUICK_TOOLS.has(tool)) {
+        return sendJson(res, 400, { error: 'Unsupported quick tool.' });
+      }
+      const items = Array.isArray(body?.items) ? body.items : [];
+      const args = body?.args && typeof body.args === 'object' ? body.args : {};
+      const executed = await executeTool(tool, args, items, { env: process.env });
+      return sendJson(res, 200, { ok: true, ...executed });
+    } catch (error) {
+      return sendJson(res, error.statusCode || 500, { error: error.message || 'Tool execution failed.' });
+    }
   }
 
   if (req.method === 'POST' && url.pathname === '/api/chat') {
@@ -133,6 +251,8 @@ const server = http.createServer(async (req, res) => {
       const history = Array.isArray(body?.history) ? body.history : [];
       const items = Array.isArray(body?.items) ? body.items : [];
       const events = Array.isArray(body?.shelfHistory) ? body.shelfHistory : [];
+      const persona = String(body?.persona || 'default');
+      const shelfContext = body?.shelfContext && typeof body.shelfContext === 'object' ? body.shelfContext : null;
       if (!history.length) return sendJson(res, 400, { error: 'history is required' });
 
       const store = await getDefaultStore(process.env);
@@ -144,7 +264,7 @@ const server = http.createServer(async (req, res) => {
         console.warn('Shelf history sync failed:', error.message);
       }
 
-      const result = await runSideKick({ history, items, store, env: process.env });
+      const result = await runSideKick({ history, items, persona, shelfContext, store, env: process.env });
       return sendJson(res, 200, { ...result, memory });
     } catch (error) {
       console.error(error);
@@ -190,9 +310,13 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, cleared });
   }
 
+  if (req.method === 'GET' && !url.pathname.startsWith('/api/')) {
+    if (serveStatic(res, url.pathname)) return;
+  }
+
   return sendJson(res, 404, { error: 'Not found' });
 });
 
-server.listen(port, '0.0.0.0', () => {
-  console.log(`SideBuySide backend listening on http://0.0.0.0:${port} (model: ${openAiModel(process.env)})`);
+server.listen(port, host, () => {
+  console.log(`SideBuySide server listening on http://localhost:${port} (provider: ${resolveLlmProvider(process.env)}, model: ${activeModel(process.env)})`);
 });

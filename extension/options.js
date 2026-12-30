@@ -5,8 +5,10 @@ const tokenInput = document.getElementById('apiToken');
 const memory = document.getElementById('memory');
 const forgetButton = document.getElementById('forgetButton');
 
+const DEFAULT_API_URL = 'https://sidebuyside-373566060526.us-east1.run.app';
+
 async function config() {
-  const { apiBaseUrl = 'http://127.0.0.1:8787', apiToken = '' } = await chrome.storage.sync.get(['apiBaseUrl', 'apiToken']);
+  const { apiBaseUrl = DEFAULT_API_URL, apiToken = '' } = await chrome.storage.sync.get(['apiBaseUrl', 'apiToken']);
   return { apiBaseUrl: apiBaseUrl.replace(/\/$/, ''), apiToken };
 }
 
@@ -68,13 +70,15 @@ form.addEventListener('submit', async (event) => {
     });
     const data = await response.json();
     if (!response.ok || !data.ok) throw new Error('Health check failed.');
-    const lines = [data.openaiConfigured
-      ? `Connected. SideKick model: ${data.model} (OpenAI).`
-      : 'Connected, but OPENAI_API_KEY is not configured yet.'];
+    const providerLabel = data.provider === 'gemini' ? 'Google Gemini' : 'OpenAI';
+    const configured = data.aiConfigured || data.geminiConfigured || data.openaiConfigured;
+    const lines = [configured
+      ? `Connected. SideKick model: ${data.model} (${providerLabel}).`
+      : 'Connected, but GEMINI_API_KEY (or OPENAI_API_KEY) is not configured yet.'];
     if (data.search) {
       lines.push(data.search.configured
         ? `Web search: on (${data.search.provider}).`
-        : 'Web search: off. Set OPENAI_API_KEY to use OpenAI web search, or TAVILY_API_KEY, BRAVE_SEARCH_API_KEY, or SERPAPI_API_KEY.');
+        : 'Web search: off. Set GEMINI_API_KEY or a search provider key.');
     }
     if (data.embeddings) {
       lines.push(`Shelf memory: ${data.embeddings.provider}${data.embeddings.semantic ? '' : ' (offline encoder)'}.`);

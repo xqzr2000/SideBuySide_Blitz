@@ -2,7 +2,9 @@ import { executeTool, normalizeItems, toolDefinitions } from './tools.js';
 import { searchStatus } from './search.js';
 import { embeddingStatus } from './embeddings.js';
 import { addUsage, emptyUsage, estimateTokens, openAiBaseUrl, openAiErrorMessage, openAiHeaders, openAiModel } from './openai.js';
+import { activeModel, callGeminiChat, extractGeminiUsage, geminiBaseUrl, resolveLlmProvider } from './gemini.js';
 import { localAnswer } from './local-answers.js';
+import { resolvePersona } from './personas.js';
 
 const MAX_ROUNDS = 8;
 
@@ -45,7 +47,7 @@ function assistantTurn(message) {
 
 async function callOpenAI({ messages, tools }, env = process.env, fetchImpl = globalThis.fetch) {
   if (!env.OPENAI_API_KEY) {
-    const error = new Error('OPENAI_API_KEY is not configured on the backend.');
+    const error = new Error('Neither GEMINI_API_KEY nor OPENAI_API_KEY is configured on the backend.');
     error.statusCode = 503;
     throw error;
   }
@@ -81,12 +83,34 @@ async function callOpenAI({ messages, tools }, env = process.env, fetchImpl = gl
   return data;
 }
 
-export function buildSystemPrompt({ items = [], env = process.env, memory = null } = {}) {
+function formatShelfContext(shelfContext) {
+  if (!shelfContext || typeof shelfContext !== 'object') return [];
+  const lines = [];
+  if (shelfContext.title) lines.push(`Active SideShelf: "${String(shelfContext.title).slice(0, 120)}".`);
+  if (shelfContext.budget != null && Number.isFinite(Number(shelfContext.budget))) {
+    lines.push(`Target budget: ${Number(shelfContext.budget)} ${shelfContext.currency || 'USD'}.`);
+  }
+  if (Array.isArray(shelfContext.comments) && shelfContext.comments.length) {
+    const recent = shelfContext.comments.slice(-6).map((c) => {
+      const who = String(c.authorName || 'Friend').slice(0, 40);
+      const vote = c.vote && c.vote !== 'none' ? ` [${c.vote}]` : '';
+      return `- ${who}${vote}: ${String(c.text || '').slice(0, 180)}`;
+    });
+    lines.push('Recent collaborator comments on this shared shelf:', ...recent);
+  }
+  return lines;
+}
+
+export function buildSystemPrompt({ items = [], env = process.env, memory = null, persona = 'default', shelfContext = null } = {}) {
   const search = searchStatus(env);
   const embeddings = embeddingStatus(env);
+  const activePersona = resolvePersona(persona);
   const lines = [
-    'You are SideKick, the shopping agent inside the SideBuySide Chrome side panel.',
+    'You are SideKick, the shopping agent inside SideBuySide (Chrome side panel and web companion).',
     'You do three jobs: organize the Side Shelf, compare what is on it, and search the internet for a better deal on it.',
+    '',
+    `Active Persona: ${activePersona.name} (${activePersona.badge}).`,
+    activePersona.prompt,
     '',
     'Tools:',
     '- list_items, compare_items, price_summary: read the shelf. Call them before any claim about what is saved.',
@@ -106,7 +130,7 @@ export function buildSystemPrompt({ items = [], env = process.env, memory = null
     '- Converted prices come from an offline rate table. Call converted figures approximate whenever you quote one.',
     '- A lower price alone does not make an item better. Weigh rating, review volume, seller, condition, and shipping, and say what you could not check.',
     '- Before recommending an offer, check it is the same model and not used, refurbished, or a bundle.',
-    '- You cannot buy anything or add anything to a retailer cart; the side panel handles that.',
+    '- You cannot buy anything or add anything to a retailer cart; the side panel and Checkout Hub handle that.',
     '- Be concise by default: a short verdict, then the few facts behind it. Expand only when asked.'
   ];
 
@@ -130,13 +154,20 @@ export function buildSystemPrompt({ items = [], env = process.env, memory = null
     lines.push(`Shelf history indexed: ${memory.records} product${memory.records === 1 ? '' : 's'} (${memory.pastItems} no longer on the shelf).`);
   }
 
+  const contextLines = formatShelfContext(shelfContext);
+  if (contextLines.length) {
+    lines.push('', ...contextLines);
+  }
+
   return lines.join('\n');
 }
 
 /** A trimmed prompt for turns that run without tools, so small talk stays cheap. */
-export function buildChatOnlyPrompt({ items = [] } = {}) {
+export function buildChatOnlyPrompt({ items = [], persona = 'default' } = {}) {
+  const activePersona = resolvePersona(persona);
   return [
-    'You are SideKick, the shopping agent inside the SideBuySide Chrome side panel.',
+    'You are SideKick, the shopping agent inside SideBuySide.',
+    `Active Persona: ${activePersona.name} (${activePersona.badge}). ${activePersona.prompt}`,
     'You organize the Side Shelf, compare what is on it, and search the internet for better deals on it.',
     'No tools are attached to this turn, so you cannot see shelf details, prices, or the web right now.',
     'Never invent a price, spec, or deal. If answering needs the shelf or a web search, say what you would check and ask the user to request it (for example "compare my shelf" or "find deals").',
@@ -168,50 +199,91 @@ export function needsTools(history = []) {
   return hasEarlierTurns && FOLLOW_UP.test(last);
 }
 
-/** Wrap fetch so every OpenAI response, including the tools' web searches, is tallied. */
+/** Wrap fetch so every OpenAI or Gemini response, including tool web searches, is tallied. */
 function meteredFetch(fetchImpl, env, usage) {
-  const base = openAiBaseUrl(env);
+  const openAiBase = openAiBaseUrl(env);
+  const gemBase = geminiBaseUrl(env);
   return async (url, options) => {
     const response = await fetchImpl(url, options);
-    if (String(url).startsWith(base) && response?.ok && typeof response.clone === 'function') {
-      try {
-        addUsage(usage, (await response.clone().json())?.usage);
-      } catch {
-        // A body that is not JSON simply has no usage to count.
+    const strUrl = String(url);
+    if (response?.ok && typeof response.clone === 'function') {
+      if (strUrl.startsWith(openAiBase)) {
+        try {
+          addUsage(usage, (await response.clone().json())?.usage);
+        } catch {
+          // Non-JSON response has no usage.
+        }
+      } else if (strUrl.startsWith(gemBase)) {
+        try {
+          const json = await response.clone().json();
+          const gemUsage = extractGeminiUsage(json);
+          if (gemUsage) addUsage(usage, gemUsage);
+        } catch {
+          // Non-JSON response has no usage.
+        }
       }
     }
     return response;
   };
 }
 
-export async function runSideKick({ history = [], items = [], env = process.env, fetchImpl, store = null } = {}) {
-  const safeItems = normalizeItems(items);
-  const model = openAiModel(env);
-  const turns = sanitizeHistory(history);
-  const lastUser = [...turns].reverse().find((turn) => turn.role === 'user')?.content || '';
-
-  const canned = localAnswer(lastUser, { items: safeItems, env });
-  if (canned) {
-    return { message: canned.message, orchestration: [], actions: [], usage: emptyUsage(), model, local: true, toolsOffered: false };
-  }
-
-  const useTools = needsTools(turns);
-  const messages = [
-    {
-      role: 'system',
-      content: useTools
-        ? buildSystemPrompt({ items: safeItems, env, memory: store?.stats?.() || null })
-        : buildChatOnlyPrompt({ items: safeItems })
-    },
-    ...turns
-  ];
+async function runGeminiLoop({ systemPrompt, turns, useTools, safeItems, env, fetchMetered, store, orchestration, actions }) {
+  const contents = turns.map((turn) => ({
+    role: turn.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: turn.content }]
+  }));
 
   let lastText = '';
-  const orchestration = [];
-  const actions = [];
-  const usage = emptyUsage();
-  const fetchMetered = meteredFetch(fetchImpl || globalThis.fetch, env, usage);
-  const meta = () => ({ usage, model, local: false, toolsOffered: useTools });
+
+  for (let round = 0; round < MAX_ROUNDS; round += 1) {
+    const result = await callGeminiChat(
+      { systemPrompt, contents, tools: useTools ? toolDefinitions : null },
+      env,
+      fetchMetered
+    );
+    const candidate = result?.candidates?.[0];
+    const parts = candidate?.content?.parts || [];
+    if (!parts.length) throw new Error('Gemini returned no assistant message.');
+
+    contents.push({ role: 'model', parts });
+
+    const text = parts.filter((part) => typeof part.text === 'string').map((part) => part.text).join('\n').trim();
+    if (text) lastText = text;
+
+    const calls = parts.filter((part) => part.functionCall?.name);
+    if (!calls.length) {
+      return text || lastText || 'I could not produce a response.';
+    }
+
+    const responseParts = [];
+    for (const part of calls) {
+      const name = part.functionCall.name;
+      const args = parseToolArgs(part.functionCall.args);
+      let output;
+      try {
+        const executed = await executeTool(name, args, safeItems, { env, fetchImpl: fetchMetered, store });
+        output = executed.result;
+        actions.push(...executed.actions);
+      } catch (error) {
+        output = { error: error.message || 'The tool failed.' };
+      }
+      orchestration.push({ tool: name, args, output });
+      responseParts.push({
+        functionResponse: {
+          name,
+          response: { result: output }
+        }
+      });
+    }
+    contents.push({ role: 'user', parts: responseParts });
+  }
+
+  return lastText || 'I reached the tool-orchestration limit. Try asking a narrower comparison question.';
+}
+
+async function runOpenAiLoop({ systemPrompt, turns, useTools, safeItems, env, fetchMetered, store, orchestration, actions }) {
+  const messages = [{ role: 'system', content: systemPrompt }, ...turns];
+  let lastText = '';
 
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
     const result = await callOpenAI({ messages, tools: useTools ? toolDefinitions : null }, env, fetchMetered);
@@ -223,7 +295,7 @@ export async function runSideKick({ history = [], items = [], env = process.env,
 
     const calls = assistant.tool_calls || [];
     if (!calls.length) {
-      return { message: assistant.content || lastText || 'I could not produce a response.', orchestration, actions, ...meta() };
+      return assistant.content || lastText || 'I could not produce a response.';
     }
 
     for (const call of calls) {
@@ -247,20 +319,73 @@ export async function runSideKick({ history = [], items = [], env = process.env,
     }
   }
 
+  return lastText || 'I reached the tool-orchestration limit. Try asking a narrower comparison question.';
+}
+
+export async function runSideKick({
+  history = [],
+  items = [],
+  persona = 'default',
+  shelfContext = null,
+  env = process.env,
+  fetchImpl,
+  store = null
+} = {}) {
+  const safeItems = normalizeItems(items);
+  const provider = resolveLlmProvider(env);
+  const model = activeModel(env);
+  const activePersona = resolvePersona(persona);
+  const turns = sanitizeHistory(history);
+  const lastUser = [...turns].reverse().find((turn) => turn.role === 'user')?.content || '';
+
+  const canned = localAnswer(lastUser, { items: safeItems, env, persona: activePersona });
+  if (canned) {
+    return {
+      message: canned.message,
+      orchestration: [],
+      actions: [],
+      usage: emptyUsage(),
+      model,
+      provider,
+      persona: activePersona.id,
+      local: true,
+      toolsOffered: false
+    };
+  }
+
+  const useTools = needsTools(turns);
+  const systemPrompt = useTools
+    ? buildSystemPrompt({ items: safeItems, env, memory: store?.stats?.() || null, persona: activePersona.id, shelfContext })
+    : buildChatOnlyPrompt({ items: safeItems, persona: activePersona.id });
+
+  const orchestration = [];
+  const actions = [];
+  const usage = emptyUsage();
+  const fetchMetered = meteredFetch(fetchImpl || globalThis.fetch, env, usage);
+
+  const message = provider === 'gemini'
+    ? await runGeminiLoop({ systemPrompt, turns, useTools, safeItems, env, fetchMetered, store, orchestration, actions })
+    : await runOpenAiLoop({ systemPrompt, turns, useTools, safeItems, env, fetchMetered, store, orchestration, actions });
+
   return {
-    message: lastText || 'I reached the tool-orchestration limit. Try asking a narrower comparison question.',
+    message,
     orchestration,
     actions,
-    ...meta()
+    usage,
+    model,
+    provider,
+    persona: activePersona.id,
+    local: false,
+    toolsOffered: useTools
   };
 }
 
 /** Token overhead the panel adds to its own estimate: system prompt plus tool definitions. */
-export function promptOverhead({ items = [], env = process.env, memory = null } = {}) {
+export function promptOverhead({ items = [], env = process.env, memory = null, persona = 'default' } = {}) {
   const safeItems = normalizeItems(items);
   return {
-    systemTokens: estimateTokens(buildSystemPrompt({ items: safeItems, env, memory })),
-    chatOnlySystemTokens: estimateTokens(buildChatOnlyPrompt({ items: safeItems })),
+    systemTokens: estimateTokens(buildSystemPrompt({ items: safeItems, env, memory, persona })),
+    chatOnlySystemTokens: estimateTokens(buildChatOnlyPrompt({ items: safeItems, persona })),
     toolTokens: estimateTokens(toolDefinitions)
   };
 }

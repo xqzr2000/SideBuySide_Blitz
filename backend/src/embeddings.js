@@ -1,5 +1,6 @@
 import { tokenize } from './items.js';
 import { openAiBaseUrl, openAiHeaders } from './openai.js';
+import { DEFAULT_GEMINI_EMBEDDING_MODEL, geminiApiKey, geminiEmbed } from './gemini.js';
 
 export const LOCAL_DIMENSIONS = 256;
 const MAX_INPUT_CHARS = 2000;
@@ -8,6 +9,7 @@ const cache = new Map();
 const CACHE_LIMIT = 2000;
 
 export const EMBEDDING_SETUP = {
+  gemini: `Set GEMINI_API_KEY for ${DEFAULT_GEMINI_EMBEDDING_MODEL}.`,
   openai: 'Set OPENAI_API_KEY for text-embedding-3-small (the same key SideKick chats with).',
   voyage: 'Set VOYAGE_API_KEY for voyage-3-lite.',
   jina: 'Set JINA_API_KEY for jina-embeddings-v3.',
@@ -18,6 +20,7 @@ export const EMBEDDING_SETUP = {
 export function resolveEmbeddingProvider(env = process.env) {
   const explicit = String(env.EMBEDDING_PROVIDER || '').trim().toLowerCase();
   if (explicit && explicit !== 'auto') return explicit;
+  if (geminiApiKey(env)) return 'gemini';
   if (env.OPENAI_API_KEY) return 'openai';
   if (env.VOYAGE_API_KEY) return 'voyage';
   if (env.JINA_API_KEY) return 'jina';
@@ -27,6 +30,7 @@ export function resolveEmbeddingProvider(env = process.env) {
 
 export function embeddingModel(provider, env = process.env) {
   if (env.EMBEDDING_MODEL) return env.EMBEDDING_MODEL;
+  if (provider === 'gemini') return DEFAULT_GEMINI_EMBEDDING_MODEL;
   if (provider === 'openai') return 'text-embedding-3-small';
   if (provider === 'voyage') return 'voyage-3-lite';
   if (provider === 'jina') return 'jina-embeddings-v3';
@@ -121,6 +125,9 @@ async function cohereEmbed(texts, { apiKey, model, fetchImpl }) {
 
 async function embedBatch(provider, texts, env, fetchImpl) {
   const model = embeddingModel(provider, env);
+  if (provider === 'gemini') {
+    return geminiEmbed(texts, { apiKey: geminiApiKey(env), model, fetchImpl, env });
+  }
   if (provider === 'openai') {
     return openAiShaped(texts, { url: `${openAiBaseUrl(env)}/embeddings`, headers: openAiHeaders(env), model, fetchImpl });
   }

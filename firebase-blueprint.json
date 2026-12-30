@@ -1,0 +1,218 @@
+{
+  "entities": {
+    "Shelf": {
+      "title": "SideShelf",
+      "description": "A unified multi-retailer shopping shelf that can be kept private or shared with friends and roommates.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the shelf owner",
+          "maxLength": 128
+        },
+        "ownerName": {
+          "type": "string",
+          "description": "Display name of the shelf owner",
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "description": "Human-readable title of the shelf",
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional notes or shopping goal for the shelf",
+          "maxLength": 400
+        },
+        "category": {
+          "type": "string",
+          "description": "Shelf theme category (dorm, tech, fashion, home, gifts, fitness, general)",
+          "maxLength": 32
+        },
+        "budget": {
+          "type": "number",
+          "description": "Optional target shopping budget"
+        },
+        "currency": {
+          "type": "string",
+          "description": "ISO currency code for shelf totals (e.g. USD, CAD)",
+          "maxLength": 8
+        },
+        "isShared": {
+          "type": "boolean",
+          "description": "Whether friends with the link can view and comment on this shelf"
+        },
+        "shareCode": {
+          "type": "string",
+          "description": "URL-safe identifier for sharing the shelf",
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "items": {
+          "type": "array",
+          "description": "Saved product cards from across retailers (up to 50 items)"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp when created",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp when last updated",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "ownerName",
+        "title",
+        "category",
+        "currency",
+        "isShared",
+        "shareCode",
+        "items",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShelfComment": {
+      "title": "Shelf Comment or Vote",
+      "description": "A collaborator comment, product vote, or shared SideKick persona verdict on a SideShelf.",
+      "type": "object",
+      "properties": {
+        "shelfId": {
+          "type": "string",
+          "description": "Document ID of the parent shelf",
+          "maxLength": 128
+        },
+        "authorId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the commenter",
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Display name of the commenter",
+          "maxLength": 80
+        },
+        "authorRole": {
+          "type": "string",
+          "description": "user or sidekick",
+          "maxLength": 16
+        },
+        "persona": {
+          "type": "string",
+          "description": "SideKick persona id (default, expert, bestie, mom, financial_advisor)",
+          "maxLength": 32
+        },
+        "itemId": {
+          "type": "string",
+          "description": "Optional product item ID that this vote or comment targets",
+          "maxLength": 80
+        },
+        "vote": {
+          "type": "string",
+          "description": "Vote type: none, up, down, or pick",
+          "maxLength": 16
+        },
+        "text": {
+          "type": "string",
+          "description": "Comment body or shared SideKick summary",
+          "maxLength": 1500
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp when posted",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "shelfId",
+        "authorId",
+        "authorName",
+        "authorRole",
+        "persona",
+        "vote",
+        "text",
+        "createdAt"
+      ]
+    },
+    "CheckoutBatch": {
+      "title": "Consolidated Checkout Batch",
+      "description": "A multi-retailer checkout plan grouping chosen shelf items by merchant and tracking checkout progress.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the shopper",
+          "maxLength": 128
+        },
+        "shelfId": {
+          "type": "string",
+          "description": "Source SideShelf ID",
+          "maxLength": 128
+        },
+        "shelfTitle": {
+          "type": "string",
+          "description": "Source SideShelf title",
+          "maxLength": 100
+        },
+        "retailers": {
+          "type": "array",
+          "description": "Retailer checkout groups with subtotals and order status"
+        },
+        "totalEstimate": {
+          "type": "number",
+          "description": "Estimated combined total across all retailers"
+        },
+        "currency": {
+          "type": "string",
+          "description": "Currency code for totalEstimate",
+          "maxLength": 8
+        },
+        "status": {
+          "type": "string",
+          "description": "draft, in_progress, or completed",
+          "maxLength": 24
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp when created",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp when updated",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "shelfId",
+        "shelfTitle",
+        "retailers",
+        "totalEstimate",
+        "currency",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/shelves/{shelfId}": {
+      "schema": "Shelf",
+      "description": "User-owned and shareable multi-retailer SideShelves"
+    },
+    "/shelves/{shelfId}/comments/{commentId}": {
+      "schema": "ShelfComment",
+      "description": "Collaborator opinions, product votes, and shared SideKick persona advice scoped under each SideShelf"
+    },
+    "/checkoutBatches/{batchId}": {
+      "schema": "CheckoutBatch",
+      "description": "Consolidated multi-retailer checkout batches and order status tracking"
+    }
+  }
+}
