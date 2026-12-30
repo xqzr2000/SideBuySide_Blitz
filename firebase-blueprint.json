@@ -31,8 +31,8 @@
           "maxLength": 32
         },
         "budget": {
-          "type": "number",
-          "description": "Optional target shopping budget"
+          "type": ["number", "null"],
+          "description": "Optional target shopping budget (null when unset)"
         },
         "currency": {
           "type": "string",
@@ -51,7 +51,7 @@
         },
         "items": {
           "type": "array",
-          "description": "Saved product cards from across retailers (up to 50 items)"
+          "description": "Saved product cards from across retailers (up to 8 validated items)"
         },
         "createdAt": {
           "type": "string",
@@ -68,7 +68,9 @@
         "ownerId",
         "ownerName",
         "title",
+        "description",
         "category",
+        "budget",
         "currency",
         "isShared",
         "shareCode",
@@ -109,7 +111,7 @@
         },
         "itemId": {
           "type": "string",
-          "description": "Optional product item ID that this vote or comment targets",
+          "description": "Optional product item ID that this vote or comment targets (empty string when general)",
           "maxLength": 80
         },
         "vote": {
@@ -134,6 +136,7 @@
         "authorName",
         "authorRole",
         "persona",
+        "itemId",
         "vote",
         "text",
         "createdAt"
@@ -161,7 +164,7 @@
         },
         "retailers": {
           "type": "array",
-          "description": "Retailer checkout groups with subtotals and order status"
+          "description": "Retailer checkout groups with subtotals, order status, and bounded itemNames (up to 8 retailers)"
         },
         "totalEstimate": {
           "type": "number",

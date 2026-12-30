@@ -11,7 +11,7 @@ rules_version = '2';
 //   currency: string (required, 1..8),
 //   isShared: bool (required),
 //   shareCode: string (required, immutable, 4..32, ^[a-zA-Z0-9_-]+$),
-//   items: list (required, 0..50 product maps),
+//   items: list (required, 0..8 validated product maps with bounded fields, int counts, and http(s) URLs),
 //   createdAt: string (required, immutable, ISO-8601 UTC timestamp),
 //   updatedAt: string (required, ISO-8601 UTC timestamp)
 //
@@ -19,8 +19,8 @@ rules_version = '2';
 //   shelfId: string (required, immutable, must equal parent shelfId),
 //   authorId: string (required, immutable, 1..128),
 //   authorName: string (required, immutable, 1..80),
-//   authorRole: string (required, immutable, enum: user|sidekick),
-//   persona: string (required, enum: default|expert|bestie|mom|financial_advisor),
+//   authorRole: string (required, immutable, enum: user|sidekick; sidekick restricted to parent shelf owner),
+//   persona: string (required, enum: default|expert|bestie|mom|financial_advisor; non-default restricted to sidekick comments),
 //   itemId: string (required key, 0..80),
 //   vote: string (required, enum: none|up|down|pick),
 //   text: string (required, 1..1500),
@@ -28,9 +28,9 @@ rules_version = '2';
 //
 // - Collection checkoutBatches (ID: auto-generated) ->
 //   ownerId: string (required, immutable, 1..128),
-//   shelfId: string (required, immutable, 1..128, must reference existing accessible shelf),
+//   shelfId: string (required, immutable, 1..128, ^[a-zA-Z0-9_-]+$, must reference existing accessible shelf),
 //   shelfTitle: string (required, 1..100),
-//   retailers: list (required, 0..25 retailer checkout group maps),
+//   retailers: list (required, 0..8 validated retailer checkout group maps with bounded fields and int itemCount),
 //   totalEstimate: number (required, >= 0 and <= 10000000),
 //   currency: string (required, 1..8),
 //   status: string (required, enum: draft|in_progress|completed),
@@ -40,18 +40,20 @@ rules_version = '2';
 // Access Matrix:
 // - shelves/{shelfId}:
 //   get/list: public if resource.data.isShared == true, or owner (ownerId == request.auth.uid)
-//   create: authenticated user (ownerId == request.auth.uid) + schema validation
-//   update: owner only (ownerId, ownerName, shareCode, createdAt immutable) + schema validation
+//   create: authenticated user (ownerId == request.auth.uid) + full schema and per-item validation
+//   update: owner only (ownerId, ownerName, shareCode, createdAt immutable) + full schema and per-item validation
 //   delete: owner only
 // - shelves/{shelfId}/comments/{commentId}:
 //   get/list: allowed when parent shelf exists and is shared or owned by caller (uses path wildcard shelfId)
-//   create: authenticated user (authorId == request.auth.uid, shelfId matches path) on existing accessible parent shelf + schema validation
+//   create: authenticated user (authorId == request.auth.uid, shelfId matches path) + schema validation first;
+//           authorRole == 'user' (with persona == 'default') on accessible parent shelf,
+//           authorRole == 'sidekick' restricted strictly to parent shelf owner (single parent lookup)
 //   update: denied (comments are immutable once posted)
 //   delete: comment author (while parent shelf accessible) or parent shelf owner
 // - checkoutBatches/{batchId}:
 //   get/list/delete: owner only (ownerId == request.auth.uid)
-//   create: authenticated user (ownerId == request.auth.uid, verified accessible shelfId) + schema validation
-//   update: owner only (ownerId, shelfId, createdAt immutable) + schema validation
+//   create: authenticated user (ownerId == request.auth.uid) + schema/retailer validation first + verified accessible shelfId
+//   update: owner only (ownerId, shelfId, createdAt immutable) + full schema and retailer validation
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -64,11 +66,7 @@ service cloud.firestore {
     }
 
     function isNonEmptyString(val, maxLen) {
-      return val is string && val.size() > 0 && val.size() <= maxLen;
-    }
-
-    function isOptionalBoundedString(val, maxLen) {
-      return val is string && val.size() <= maxLen;
+      return val is string && val != '' && val.size() <= maxLen;
     }
 
     function isIsoTimestamp(val) {
@@ -84,8 +82,9 @@ service cloud.firestore {
 
     function parentShelfExists(shelfId) {
       return shelfId is string
-        && shelfId.size() > 0
+        && shelfId != ''
         && shelfId.size() <= 128
+        && shelfId.matches('^[a-zA-Z0-9_-]+$')
         && exists(parentShelfPath(shelfId));
     }
 
@@ -105,13 +104,93 @@ service cloud.firestore {
         && get(parentShelfPath(shelfId)).data.get('ownerId', '') == request.auth.uid;
     }
 
-    function isValidShelf(data) {
-      return data.keys().hasAll([
-          'ownerId', 'ownerName', 'title', 'description', 'category',
-          'budget', 'currency', 'isShared', 'shareCode', 'items',
-          'createdAt', 'updatedAt'
+    // Called only after isValidShelfItem verifies item is a 16-key map with all required keys.
+    // Using let bindings, single bounded regexes, and '' concatenation keeps worst-case
+    // 8-item evaluation well below Firestore's 1,000-expression per-request limit.
+    function isValidShelfItemFields(item) {
+      let p = item.price;
+      let r = item.rating;
+      let rc = item.ratingCount;
+      let q = item.quantity;
+      let tags = item.tags;
+      return item.name.matches('^(?s).{1,220}$')
+        && item.url.matches('^(|https?://.{0,593})$')
+        && item.image.matches('^(|https?://.{0,593})$')
+        && (p == null || (p is number && p >= 0 && p <= 10000000))
+        && (r == null || (r is number && r >= 0 && r <= 5))
+        && (rc == null || (rc is int && rc >= 0 && rc <= 100000000))
+        && q is int && q >= 1 && q <= 99
+        && item.checkoutStatus in ['saved', 'in_cart', 'ordered']
+        && item.id != '' && item.currency != ''
+        && ('' + item.id + item.currency + item.brand + item.site + item.availability + item.note + item.addedAt).size() <= 648
+        && tags.size() <= 8 && tags.join('').size() <= 256;
+    }
+
+    function isValidShelfItem(item) {
+      return item is map
+        && item.size() == 16
+        && item.keys().hasAll([
+          'id', 'name', 'price', 'currency', 'url', 'image', 'brand', 'site',
+          'availability', 'rating', 'ratingCount', 'tags', 'note',
+          'quantity', 'checkoutStatus', 'addedAt'
         ])
-        && data.keys().hasOnly([
+        && isValidShelfItemFields(item);
+    }
+
+    function isValidShelfItemsBounded(items, n) {
+      return n <= 8
+        && (n <= 0 || isValidShelfItem(items[0]))
+        && (n <= 1 || isValidShelfItem(items[1]))
+        && (n <= 2 || isValidShelfItem(items[2]))
+        && (n <= 3 || isValidShelfItem(items[3]))
+        && (n <= 4 || isValidShelfItem(items[4]))
+        && (n <= 5 || isValidShelfItem(items[5]))
+        && (n <= 6 || isValidShelfItem(items[6]))
+        && (n <= 7 || isValidShelfItem(items[7]));
+    }
+
+    function isValidShelfItems(items) {
+      return items is list && isValidShelfItemsBounded(items, items.size());
+    }
+
+    function isValidRetailerFields(r) {
+      let c = r.itemCount;
+      let s = r.subtotal;
+      let names = r.itemNames;
+      return r.site.matches('^(?s).{1,120}$')
+        && r.currency.matches('^.{1,8}$')
+        && c is int && c >= 0 && c <= 2000
+        && s is number && s >= 0 && s <= 10000000
+        && r.status in ['pending', 'launched', 'ordered']
+        && names.size() <= 8 && names.join('').size() <= 1120;
+    }
+
+    function isValidRetailer(r) {
+      return r is map
+        && r.size() == 6
+        && r.keys().hasAll(['site', 'itemCount', 'subtotal', 'currency', 'status', 'itemNames'])
+        && isValidRetailerFields(r);
+    }
+
+    function isValidRetailersBounded(retailers, n) {
+      return n <= 8
+        && (n <= 0 || isValidRetailer(retailers[0]))
+        && (n <= 1 || isValidRetailer(retailers[1]))
+        && (n <= 2 || isValidRetailer(retailers[2]))
+        && (n <= 3 || isValidRetailer(retailers[3]))
+        && (n <= 4 || isValidRetailer(retailers[4]))
+        && (n <= 5 || isValidRetailer(retailers[5]))
+        && (n <= 6 || isValidRetailer(retailers[6]))
+        && (n <= 7 || isValidRetailer(retailers[7]));
+    }
+
+    function isValidRetailers(retailers) {
+      return retailers is list && isValidRetailersBounded(retailers, retailers.size());
+    }
+
+    function isValidShelf(data) {
+      return data.size() == 12
+        && data.keys().hasAll([
           'ownerId', 'ownerName', 'title', 'description', 'category',
           'budget', 'currency', 'isShared', 'shareCode', 'items',
           'createdAt', 'updatedAt'
@@ -119,7 +198,7 @@ service cloud.firestore {
         && isNonEmptyString(data.ownerId, 128)
         && isNonEmptyString(data.ownerName, 80)
         && isNonEmptyString(data.title, 100)
-        && isOptionalBoundedString(data.description, 400)
+        && data.description is string && data.description.size() <= 400
         && data.category in ['dorm', 'tech', 'fashion', 'home', 'gifts', 'fitness', 'general']
         && (data.budget == null || (data.budget is number && data.budget >= 0 && data.budget <= 10000000))
         && isNonEmptyString(data.currency, 8)
@@ -128,18 +207,14 @@ service cloud.firestore {
         && data.shareCode.size() >= 4
         && data.shareCode.size() <= 32
         && data.shareCode.matches('^[a-zA-Z0-9_-]+$')
-        && data.items is list
-        && data.items.size() <= 50
         && isIsoTimestamp(data.createdAt)
-        && isIsoTimestamp(data.updatedAt);
+        && isIsoTimestamp(data.updatedAt)
+        && isValidShelfItems(data.items);
     }
 
     function isValidShelfComment(data, shelfId) {
-      return data.keys().hasAll([
-          'shelfId', 'authorId', 'authorName', 'authorRole',
-          'persona', 'itemId', 'vote', 'text', 'createdAt'
-        ])
-        && data.keys().hasOnly([
+      return data.size() == 9
+        && data.keys().hasAll([
           'shelfId', 'authorId', 'authorName', 'authorRole',
           'persona', 'itemId', 'vote', 'text', 'createdAt'
         ])
@@ -149,33 +224,30 @@ service cloud.firestore {
         && isNonEmptyString(data.authorName, 80)
         && data.authorRole in ['user', 'sidekick']
         && data.persona in ['default', 'expert', 'bestie', 'mom', 'financial_advisor']
-        && isOptionalBoundedString(data.itemId, 80)
+        && data.itemId is string && data.itemId.size() <= 80
         && data.vote in ['none', 'up', 'down', 'pick']
         && isNonEmptyString(data.text, 1500)
         && isIsoTimestamp(data.createdAt);
     }
 
     function isValidCheckoutBatch(data) {
-      return data.keys().hasAll([
-          'ownerId', 'shelfId', 'shelfTitle', 'retailers',
-          'totalEstimate', 'currency', 'status', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
+      return data.size() == 9
+        && data.keys().hasAll([
           'ownerId', 'shelfId', 'shelfTitle', 'retailers',
           'totalEstimate', 'currency', 'status', 'createdAt', 'updatedAt'
         ])
         && isNonEmptyString(data.ownerId, 128)
         && isNonEmptyString(data.shelfId, 128)
+        && data.shelfId.matches('^[a-zA-Z0-9_-]+$')
         && isNonEmptyString(data.shelfTitle, 100)
-        && data.retailers is list
-        && data.retailers.size() <= 25
         && data.totalEstimate is number
         && data.totalEstimate >= 0
         && data.totalEstimate <= 10000000
         && isNonEmptyString(data.currency, 8)
         && data.status in ['draft', 'in_progress', 'completed']
         && isIsoTimestamp(data.createdAt)
-        && isIsoTimestamp(data.updatedAt);
+        && isIsoTimestamp(data.updatedAt)
+        && isValidRetailers(data.retailers);
     }
 
     match /shelves/{shelfId} {
@@ -199,8 +271,14 @@ service cloud.firestore {
 
         allow create: if isAuthenticated()
           && request.resource.data.authorId == request.auth.uid
-          && canAccessParentShelf(shelfId)
-          && isValidShelfComment(request.resource.data, shelfId);
+          && isValidShelfComment(request.resource.data, shelfId)
+          && (
+            (request.resource.data.authorRole == 'user'
+              && request.resource.data.persona == 'default'
+              && canAccessParentShelf(shelfId))
+            || (request.resource.data.authorRole == 'sidekick'
+              && isParentShelfOwner(shelfId))
+          );
 
         allow update: if false;
 
@@ -216,8 +294,8 @@ service cloud.firestore {
 
       allow create: if isAuthenticated()
         && request.resource.data.ownerId == request.auth.uid
-        && canAccessParentShelf(request.resource.data.shelfId)
-        && isValidCheckoutBatch(request.resource.data);
+        && isValidCheckoutBatch(request.resource.data)
+        && canAccessParentShelf(request.resource.data.shelfId);
 
       allow update: if isAuthenticated()
         && resource.data.ownerId == request.auth.uid

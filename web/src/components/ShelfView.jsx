@@ -550,24 +550,26 @@ export default function ShelfView({
           </p>
         </div>
 
-        <div className="persona-quick-box">
-          <div className="small-label">Invite a SideKick Persona to weigh in</div>
-          <div className="persona-mini-grid">
-            {personas.filter((p) => p.id !== 'default').map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className="persona-mini-btn"
-                style={{ '--p-accent': p.accent }}
-                disabled={askingPersonaId === p.id}
-                onClick={() => handlePersonaChimeIn(p.id)}
-              >
-                <span className="persona-dot" />
-                <span>{askingPersonaId === p.id ? 'Thinking…' : p.shortName}</span>
-              </button>
-            ))}
+        {(!isSavedShelf || canEdit) && (
+          <div className="persona-quick-box">
+            <div className="small-label">Invite a SideKick Persona to weigh in</div>
+            <div className="persona-mini-grid">
+              {personas.filter((p) => p.id !== 'default').map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="persona-mini-btn"
+                  style={{ '--p-accent': p.accent }}
+                  disabled={askingPersonaId === p.id}
+                  onClick={() => handlePersonaChimeIn(p.id)}
+                >
+                  <span className="persona-dot" />
+                  <span>{askingPersonaId === p.id ? 'Thinking…' : p.shortName}</span>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="comments-feed">
           {!isSavedShelf ? (

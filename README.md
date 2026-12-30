@@ -111,7 +111,7 @@ npm start                              # web app + API on http://localhost:8080
 npm test                               # backend test suite
 ```
 
-Keys live only in `.env` files, which git and `gcloud` ignore. For a Cloud Run deploy, set the backend keys as Cloud Run environment variables (or Secret Manager secrets) and pass the `VITE_FIREBASE_*` values as build-time environment variables, since Vite bakes them into the built site.
+Keys live only in `.env` files, which git and `gcloud` ignore. For a Cloud Run deploy, store backend secrets (`GEMINI_API_KEY`, `OPENAI_API_KEY`, and the required `SIDEBUYSIDE_TOKEN`) in Secret Manager (`--set-secrets`) instead of plain environment variables, set `CORS_ALLOWED_ORIGINS` to your deployed site and extension origins, and pass the `VITE_FIREBASE_*` values as build-time environment variables, since Vite bakes them into the built site. Persistent shelf vector memory stays local-only and is isolated per request on Cloud Run.
 
 Then load `extension/` as an unpacked extension (`chrome://extensions` → Developer mode → Load unpacked) and point **Settings** at your backend URL.
 

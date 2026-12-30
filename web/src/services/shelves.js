@@ -25,6 +25,13 @@ function randomShareCode() {
   return out;
 }
 
+function sanitizeHttpUrl(raw, maxLen = 600) {
+  const value = String(raw || '').trim().slice(0, maxLen);
+  if (!value) return '';
+  if (!/^https?:\/\//i.test(value)) return '';
+  return value.replace(/^https?:\/\//i, (scheme) => scheme.toLowerCase());
+}
+
 export function sanitizeItem(raw) {
   const priceNum = raw.price === '' || raw.price === null || raw.price === undefined
     ? null
@@ -39,17 +46,17 @@ export function sanitizeItem(raw) {
   const status = ['saved', 'in_cart', 'ordered'].includes(raw.checkoutStatus) ? raw.checkoutStatus : 'saved';
 
   return {
-    id: String(raw.id || crypto.randomUUID()).slice(0, 80),
-    name: String(raw.name || 'Unnamed item').trim().slice(0, 220),
-    price: Number.isFinite(priceNum) ? Math.max(0, Math.round(priceNum * 100) / 100) : null,
-    currency: String(raw.currency || 'USD').trim().toUpperCase().slice(0, 8),
-    url: String(raw.url || '').trim().slice(0, 600),
-    image: String(raw.image || '').trim().slice(0, 600),
+    id: String(raw.id || '').trim().slice(0, 80) || crypto.randomUUID(),
+    name: String(raw.name || '').trim().slice(0, 220) || 'Unnamed item',
+    price: Number.isFinite(priceNum) ? Math.min(10000000, Math.max(0, Math.round(priceNum * 100) / 100)) : null,
+    currency: String(raw.currency || 'USD').trim().toUpperCase().slice(0, 8) || 'USD',
+    url: sanitizeHttpUrl(raw.url, 600),
+    image: sanitizeHttpUrl(raw.image, 600),
     brand: String(raw.brand || '').trim().slice(0, 80),
     site: String(raw.site || '').trim().slice(0, 120),
     availability: String(raw.availability || '').trim().slice(0, 80),
     rating: Number.isFinite(ratingNum) ? Math.min(5, Math.max(0, ratingNum)) : null,
-    ratingCount: Number.isFinite(ratingCountNum) ? Math.max(0, Math.floor(ratingCountNum)) : null,
+    ratingCount: Number.isFinite(ratingCountNum) ? Math.min(100000000, Math.max(0, Math.floor(ratingCountNum))) : null,
     tags: Array.isArray(raw.tags)
       ? [...new Set(raw.tags.map((t) => String(t).trim().slice(0, 32)).filter(Boolean))].slice(0, 8)
       : [],
@@ -145,7 +152,7 @@ export async function createShelf(user, input) {
     currency: String(input.currency || 'USD').trim().toUpperCase().slice(0, 8),
     isShared: Boolean(input.isShared),
     shareCode: randomShareCode(),
-    items: Array.isArray(input.items) ? input.items.slice(0, 50).map(sanitizeItem) : [],
+    items: Array.isArray(input.items) ? input.items.slice(0, 8).map(sanitizeItem) : [],
     createdAt: now,
     updatedAt: now
   };
@@ -170,7 +177,7 @@ export async function updateShelf(shelfId, updates) {
   }
   if (updates.currency !== undefined) clean.currency = String(updates.currency || 'USD').trim().toUpperCase().slice(0, 8);
   if (updates.isShared !== undefined) clean.isShared = Boolean(updates.isShared);
-  if (Array.isArray(updates.items)) clean.items = updates.items.slice(0, 50).map(sanitizeItem);
+  if (Array.isArray(updates.items)) clean.items = updates.items.slice(0, 8).map(sanitizeItem);
 
   try {
     await updateDoc(doc(db, 'shelves', shelfId), clean);
@@ -214,15 +221,16 @@ export async function postShelfComment(user, { shelfId, text, itemId = '', vote 
   if (!cleanText) return null;
   const cleanShelfId = String(shelfId).slice(0, 128);
   const path = `shelves/${cleanShelfId}/comments`;
+  const isSidekick = authorRole === 'sidekick';
 
   const payload = {
     shelfId: cleanShelfId,
     authorId: user.uid,
-    authorName: authorRole === 'sidekick'
+    authorName: isSidekick
       ? `SideKick · ${String(user.displayName || 'Shared').slice(0, 40)}`
       : String(user.displayName || user.email?.split('@')[0] || 'Friend').slice(0, 80),
-    authorRole: authorRole === 'sidekick' ? 'sidekick' : 'user',
-    persona: VALID_PERSONAS.has(persona) ? persona : 'default',
+    authorRole: isSidekick ? 'sidekick' : 'user',
+    persona: isSidekick && VALID_PERSONAS.has(persona) ? persona : 'default',
     itemId: String(itemId || '').slice(0, 80),
     vote: VALID_VOTES.has(vote) ? vote : 'none',
     text: cleanText,
@@ -267,19 +275,15 @@ export function subscribeUserCheckoutBatches(uid, onData, onError) {
 }
 
 function sanitizeRetailers(retailers, fallbackCurrency = 'USD') {
-  return (retailers || []).slice(0, 25).map((r) => ({
-    site: String(r.site || 'Retailer').slice(0, 120),
-    itemCount: Math.max(0, Math.floor(Number(r.itemCount) || 0)),
-    subtotal: Number.isFinite(Number(r.subtotal)) ? Math.round(Number(r.subtotal) * 100) / 100 : 0,
-    currency: String(r.currency || fallbackCurrency).slice(0, 8),
+  return (retailers || []).slice(0, 8).map((r) => ({
+    site: String(r.site || 'Retailer').trim().slice(0, 120) || 'Retailer',
+    itemCount: Math.max(0, Math.min(2000, Math.floor(Number(r.itemCount) || 0))),
+    subtotal: Number.isFinite(Number(r.subtotal)) ? Math.min(10000000, Math.max(0, Math.round(Number(r.subtotal) * 100) / 100)) : 0,
+    currency: String(r.currency || fallbackCurrency).trim().toUpperCase().slice(0, 8) || 'USD',
     status: ['pending', 'launched', 'ordered'].includes(r.status) ? r.status : 'pending',
-    items: (r.items || []).slice(0, 30).map((item) => ({
-      id: String(item.id || '').slice(0, 80),
-      name: String(item.name || '').slice(0, 140),
-      price: Number.isFinite(Number(item.price)) ? Number(item.price) : null,
-      quantity: Math.max(1, Math.floor(Number(item.quantity) || 1)),
-      url: String(item.url || '').slice(0, 600)
-    }))
+    itemNames: Array.isArray(r.itemNames)
+      ? r.itemNames.slice(0, 8).map((name) => String(name || '').trim().slice(0, 140))
+      : (r.items || []).slice(0, 8).map((item) => String(item.name || '').trim().slice(0, 140))
   }));
 }
 

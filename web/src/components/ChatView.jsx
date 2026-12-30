@@ -36,7 +36,8 @@ export default function ChatView({
   onSendMessage,
   onClearChat,
   onShareToThread,
-  isSavedShelf
+  isSavedShelf,
+  canEdit = false
 }) {
   const [input, setInput] = useState('');
   const [sharedIndex, setSharedIndex] = useState(-1);
@@ -158,7 +159,7 @@ export default function ChatView({
                           ? 'Answered locally · 0 tokens'
                           : `${(msg.meta?.totalTokens || 0).toLocaleString()} tokens`}
                       </span>
-                      {isSavedShelf && (
+                      {isSavedShelf && canEdit && (
                         <button
                           type="button"
                           className="share-reply-btn"

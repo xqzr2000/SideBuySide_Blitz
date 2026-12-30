@@ -351,6 +351,10 @@ export default function App() {
   async function handlePostComment({ text, itemId = '', vote = 'none', authorRole = 'user', persona = 'default' }) {
     const signedIn = await requireSignedInUser();
     if (!signedIn) return;
+    if (isSavedShelf && authorRole === 'sidekick' && activeShelf.ownerId !== signedIn.uid) {
+      flash('Only the shelf owner can post SideKick verdicts to this thread.');
+      return;
+    }
     let targetShelfId = activeShelf.id;
     if (!isSavedShelf) {
       const created = await createShelf(signedIn, { ...starterShelf, isShared: true });
@@ -652,6 +656,7 @@ export default function App() {
             }}
             onShareToThread={(text, persona) => handlePostComment({ text, authorRole: 'sidekick', persona })}
             isSavedShelf={isSavedShelf}
+            canEdit={canEdit}
           />
         )}
 
