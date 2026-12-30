@@ -4,6 +4,10 @@ SideBuySide started as a Chrome Manifest V3 extension and companion web app desi
 
 > **Status: Archived / Rethinking (December 2026).** It was deployed live on Google Cloud to validate the concept, then taken down to rethink the product from first principles.
 
+<p align="center">
+  <img src="docs/add2sidebuyside-flow.svg" width="800" alt="Animated walkthrough: right-click a product page, choose Add2SideBuySide from the menu, and the side panel opens with the product's name, price, store and rating as a shelf card.">
+</p>
+
 ## Reflection (December 2026)
 
 When we brainstormed SideBuySide in September 2026, the idea felt exciting: pull product recommendations out of each store's walled garden and put the shopper back in control, with one shelf across every retailer.
@@ -29,10 +33,6 @@ Getting the prototype all the way to a live site was still worth it. It killed t
 3. **Agent-native rails over human UI.** The useful thing to build is tools, structured data, and private vaults that agents call, rather than another bookmarking shelf for humans.
 
 ---
-
-<p align="center">
-  <img src="docs/add2sidebuyside-flow.svg" width="800" alt="Animated walkthrough: right-click a product page, choose Add2SideBuySide from the menu, and the side panel opens with the product's name, price, store and rating as a shelf card.">
-</p>
 
 ## Elevator Pitch
 
