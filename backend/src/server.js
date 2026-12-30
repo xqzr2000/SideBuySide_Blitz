@@ -91,12 +91,17 @@ function sendJson(res, status, body) {
 function serveStatic(res, pathname) {
   if (!existsSync(WEB_DIST_DIR)) return false;
 
-  const decoded = decodeURIComponent(pathname.split('?')[0]);
+  let decoded;
+  try {
+    decoded = decodeURIComponent(pathname.split('?')[0]);
+  } catch {
+    return false; // Malformed percent-encoding: answer 404 instead of crashing.
+  }
   const relative = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
   let candidate = path.resolve(WEB_DIST_DIR, relative);
 
-  // Prevent path traversal outside web/dist.
-  if (!candidate.startsWith(WEB_DIST_DIR)) return false;
+  // Prevent path traversal outside web/dist (the separator stops a sibling like web/dist-x matching).
+  if (candidate !== WEB_DIST_DIR && !candidate.startsWith(WEB_DIST_DIR + path.sep)) return false;
 
   const isFile = existsSync(candidate) && statSync(candidate).isFile();
   if (!isFile) {
@@ -155,7 +160,17 @@ const SAFE_QUICK_TOOLS = new Set([
   'organize_items'
 ]);
 
-const server = http.createServer(async (req, res) => {
+const server = http.createServer((req, res) => {
+  // Any error that escapes a route becomes a 500 instead of an unhandled rejection,
+  // which would otherwise take the whole Node process down.
+  handleRequest(req, res).catch((error) => {
+    console.error(error);
+    if (!res.headersSent) sendJson(res, error.statusCode || 500, { error: 'Unexpected server error' });
+    else res.end();
+  });
+});
+
+async function handleRequest(req, res) {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
@@ -315,7 +330,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   return sendJson(res, 404, { error: 'Not found' });
-});
+}
 
 server.listen(port, host, () => {
   console.log(`SideBuySide server listening on http://localhost:${port} (provider: ${resolveLlmProvider(process.env)}, model: ${activeModel(process.env)})`);

@@ -92,7 +92,7 @@ export function extractGeminiUsage(data) {
 export async function callGeminiChat({ systemPrompt, contents, tools }, env = process.env, fetchImpl = globalThis.fetch) {
   const apiKey = geminiApiKey(env);
   if (!apiKey) {
-    const error = new Error('Neither GEMINI_API_KEY nor OPENAI_API_KEY is configured on the backend.');
+    const error = new Error('GEMINI_API_KEY is not configured on the backend (set it, or set LLM_PROVIDER=openai with OPENAI_API_KEY).');
     error.statusCode = 503;
     throw error;
   }
