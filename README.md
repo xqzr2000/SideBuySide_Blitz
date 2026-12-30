@@ -2,7 +2,7 @@
 
 SideBuySide started as a Chrome Manifest V3 extension and companion web app designed to turn shopping into a unified, cross-retailer shelf powered by an AI agent (**SideKick**).
 
-> **Status: Archived / Rethinking (December 2026)** — Deployed live on Google Cloud to validate the concept, then taken down to rethink the product from first principles.
+> **Status: Archived / Rethinking (December 2026).** It was deployed live on Google Cloud to validate the concept, then taken down to rethink the product from first principles.
 
 ## Reflection (December 2026)
 
@@ -53,7 +53,7 @@ When you ask SideKick to find a better deal, it **retrieves only what's relevant
 
 ## What SideKick can do
 
-SideKick runs as a tool-calling agent on the Node backend (supporting Google Gemini API and OpenAI-compatible providers). It never answers from memory about your shelf — it calls a tool, and anything a tool could not establish is reported as missing rather than guessed.
+SideKick runs as a tool-calling agent on the Node backend (supporting Google Gemini API and OpenAI-compatible providers). It never answers from memory about your shelf. It calls a tool, and anything a tool could not establish is reported as missing rather than guessed.
 
 ### Organize the shelf
 
@@ -80,7 +80,7 @@ Prices from different currencies are normalized through an offline rate table be
 | --- | --- |
 | `search_deals` | Builds a query from a saved card (or your own text), searches the web, and by default opens the top results server-side to read their real prices instead of trusting a snippet. |
 | `fetch_offer` | Opens one product URL and extracts price, currency, availability, rating, and seller from its JSON-LD or meta tags. |
-| `evaluate_deal` | Does the savings math against the saved card — landed price including shipping, savings in money and percent, ranked best-first — and attaches the caveats that make a deal worse than it looks (unconfirmed price, marketplace seller, refurbished stock, currency conversion, a title that does not match the saved model). |
+| `evaluate_deal` | Does the savings math against the saved card (landed price including shipping, savings in money and percent, ranked best-first) and attaches the caveats that make a deal worse than it looks (unconfirmed price, marketplace seller, refurbished stock, currency conversion, a title that does not match the saved model). |
 
 Results come back into the side panel as deal cards with a confirmed/unconfirmed badge, and the best find is summarized on the shelf card itself.
 
@@ -88,18 +88,18 @@ Outbound fetches are restricted to public http(s) addresses: private, loopback, 
 
 ### Remember the shelf and recommend from it
 
-The side panel keeps an append-only log of what you save, cart, remove, and hunt deals on. The backend folds that log into a vector database — one record per product, carrying its facts, its interaction history, and an embedding of its description — so SideKick can search what you have shopped for by meaning rather than by exact words.
+The side panel keeps an append-only log of what you save, cart, remove, and hunt deals on. The backend folds that log into a vector database, with one record per product carrying its facts, its interaction history, and an embedding of its description, so SideKick can search what you have shopped for by meaning rather than by exact words.
 
 | Tool | What it does |
 | --- | --- |
 | `search_history` | Semantic search across every product ever saved, including cards you removed. Filter by store, brand, category, or whether it is still on the shelf. |
-| `similar_items` | The nearest neighbours of one card or of a description — what you already considered before. |
+| `similar_items` | The nearest neighbours of one card or of a description, showing what you already considered before. |
 | `taste_profile` | Favourite brands, stores, and categories, recurring themes, and the price range you actually shop in per category. |
 | `recommend_products` | Ranks past items you never kept against your taste profile, and with `include_web` also searches the internet and re-ranks the findings by profile fit. |
 
 Each interaction is weighted by what it says and how recent it is: carting a product counts for far more than saving it, and a removal that was never reversed pushes a product down instead of being averaged away. Every recommendation names the saved items that justify it, so a suggestion can be checked rather than taken on faith.
 
-Removing a card takes it off the shelf but keeps it in memory — that is what makes "you looked at three of these and bought none" possible. **Settings → Forget shelf history** deletes the index and the local log.
+Removing a card takes it off the shelf but keeps it in memory, which is what makes "you looked at three of these and bought none" possible. **Settings → Forget shelf history** deletes the index and the local log.
 
 ## Setup
 
