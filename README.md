@@ -83,9 +83,4 @@ npm test                               # backend test suite
 
 Then load `extension/` as an unpacked extension (`chrome://extensions` → Developer mode → Load unpacked) and point **Settings** at your backend URL.
 
-## UI Demo
-
-See **SideBuySide** in action:
-
-https://github.com/user-attachments/assets/12322280-6c7c-499e-a20c-ecf59c61abe9
 
